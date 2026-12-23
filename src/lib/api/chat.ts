@@ -1,24 +1,43 @@
-import type { Message } from "@/types/chat";
+import type { StreamEvent } from '@/types/chat'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const API_URL = process.env.NEXT_PUBLIC_API_URL
 
-/** POSTs the history to `${API_URL}/chat` and reads a plain-text stream. */
-export async function streamReply(messages: Message[], onChunk: (text: string) => void) {
+/**
+ * Sends a message to FastAPI and streams the reply events.
+ */
+export async function sendMessage(
+  content: string,
+  threadId: string,
+  onEvent: (event: StreamEvent) => void
+): Promise<void> {
   if (!API_URL) {
-    onChunk("This is a mock reply. Set NEXT_PUBLIC_API_URL to connect your backend.");
-    return;
+    throw new Error('NEXT_PUBLIC_API_URL is not configured.')
   }
-  const res = await fetch(`${API_URL}/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages: messages.map(({ role, content }) => ({ role, content })) }),
-  });
-  if (!res.ok || !res.body) throw new Error(`Request failed (${res.status})`);
 
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  const res = await fetch(`${API_URL.replace(/\/$/, '')}/api/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: content, thread_id: threadId })
+  })
+
+  if (!res.ok || !res.body) {
+    const error = await res.text()
+    throw new Error(`API Error (${res.status}): ${error}`)
+  }
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let pending = ''
+
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    onChunk(value);
+    const { done, value } = await reader.read()
+    if (done) break
+
+    // A network chunk can end mid-line, so keep the incomplete part
+    const lines = (pending + value).split('\n')
+    pending = lines.pop() ?? ''
+
+    for (const line of lines) {
+      if (line) onEvent(JSON.parse(line) as StreamEvent)
+    }
   }
 }

@@ -1,10 +1,5 @@
-import { Sidebar } from "@/components/sidebar/Sidebar";
+import { DashboardShell } from "@/components/layout/DashboardShell";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex h-full">
-      <Sidebar />
-      <main className="min-w-0 flex-1">{children}</main>
-    </div>
-  );
+  return <DashboardShell>{children}</DashboardShell>;
 }
